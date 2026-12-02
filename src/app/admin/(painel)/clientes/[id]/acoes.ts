@@ -230,6 +230,75 @@ export async function revogarAcesso(clienteId: number): Promise<Resultado> {
 }
 
 /**
+ * Troca o e-mail do LOGIN (Supabase Auth) — o caso de quem veio do site
+ * antigo com um endereço que não usa mais: o "esqueci minha senha" só
+ * funciona com o e-mail do login, e a pessoa digita o atual.
+ *
+ * O e-mail novo já vale na hora (email_confirm), a ficha passa a ter só ele
+ * (o velho só geraria e-mail devolvido) e o link para criar a senha vai
+ * para o endereço novo.
+ */
+export async function trocarEmailDoLogin(
+  clienteId: number,
+  email: string,
+): Promise<Resultado> {
+  const sessao = await exigirAdmin();
+  if (!sessao) return { erro: "Sessão expirada. Entre novamente." };
+
+  const novo = email.trim().toLowerCase();
+  if (!EMAIL.test(novo)) return { erro: "E-mail inválido." };
+
+  const { data: cliente } = await sessao.supabase
+    .from("clientes")
+    .select("user_id, email")
+    .eq("id", clienteId)
+    .single();
+  if (!cliente?.user_id) return { erro: "Este cliente não tem login." };
+
+  const admin = criarClienteAdmin();
+  const { data: atual } = await admin.auth.admin.getUserById(cliente.user_id);
+  const antigo = atual.user?.email ?? null;
+  if (antigo === novo) return { erro: "O login já usa este e-mail." };
+
+  const { error } = await admin.auth.admin.updateUserById(cliente.user_id, {
+    email: novo,
+    email_confirm: true,
+  });
+  if (error) {
+    const msg = error.message.toLowerCase();
+    return {
+      erro:
+        msg.includes("already") || msg.includes("registered") || msg.includes("exists")
+          ? "Já existe outro login com este e-mail. Procure esse endereço em Clientes antes de trocar."
+          : error.message,
+    };
+  }
+
+  const { error: erroFicha } = await sessao.supabase
+    .from("clientes")
+    .update({ email: novo })
+    .eq("id", clienteId);
+
+  await sessao.supabase.from("log_atividades").insert({
+    user_id: sessao.user.id,
+    acao: "editou",
+    entidade: "acesso_cliente",
+    entidade_id: String(clienteId),
+    detalhes: { email_login_antes: antigo, email_login_depois: novo, email_ficha_antes: cliente.email },
+  });
+
+  revalidar(clienteId);
+
+  if (erroFicha) {
+    return { erro: `O login já usa ${novo}, mas a ficha não foi atualizada: ${erroFicha.message}` };
+  }
+
+  const convite = await convidarComLink(novo, "redefinir");
+  if ("erro" in convite) return { ok: true, para: novo, emailEnviado: false };
+  return { ok: true, para: novo, ...convite };
+}
+
+/**
  * Envia ao cliente o link para criar uma senha nova.
  *
  * Não usa resetPasswordForEmail: com PKCE, o link só funcionaria no navegador

@@ -22,7 +22,9 @@ export function FormularioEsqueci() {
           a nova senha. Olhe também o spam.
         </p>
         <p className="mt-4 text-xs text-suave">
-          Não chegou em alguns minutos? Fale com a nossa equipe pelo WhatsApp.
+          Não chegou em alguns minutos? O seu cadastro pode estar com outro
+          e-mail, como o que você usava no site antigo: tente com ele ou fale
+          com a nossa equipe pelo WhatsApp.
         </p>
       </div>
     );

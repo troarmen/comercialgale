@@ -5,7 +5,8 @@ import { BotaoVoltar } from "@/components/voltar";
 import { numero, reais } from "@/lib/formato";
 import { STATUS, dataCurta } from "@/lib/pedidos";
 import { RegistroEmails } from "@/components/registro-emails";
-import { criarClienteServidor } from "@/lib/supabase/server";
+import { exigirAdminPagina } from "@/lib/sessao";
+import { criarClienteAdmin, criarClienteServidor } from "@/lib/supabase/server";
 import { GerenciarAcesso } from "./acesso";
 import { salvarCliente } from "./acoes";
 import { FormularioCliente } from "./formulario";
@@ -32,6 +33,15 @@ export default async function PaginaCliente({
     .maybeSingle();
 
   if (!cliente) notFound();
+
+  // O e-mail do LOGIN pode não ser o da ficha (ficha antiga com endereço
+  // velho, ou "a@x; b@y"). É ele que vale no "esqueci minha senha".
+  let emailLogin: string | null = null;
+  if (cliente.user_id) {
+    await exigirAdminPagina();
+    const { data } = await criarClienteAdmin().auth.admin.getUserById(cliente.user_id);
+    emailLogin = data.user?.email ?? null;
+  }
 
   // Boas-vindas e convites de senha que o site mandou para este cliente.
   const { data: emails } = await supabase
@@ -97,6 +107,7 @@ export default async function PaginaCliente({
             clienteId={cliente.id}
             temLogin={!!cliente.user_id}
             email={cliente.email}
+            emailLogin={emailLogin}
             podeVerPrecos={cliente.pode_ver_precos}
             status={cliente.status}
           />

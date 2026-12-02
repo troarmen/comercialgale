@@ -212,6 +212,13 @@ Para quem mexe no painel, o que importa:
   o link para o Arthur copiar e mandar por WhatsApp.
 - `emails_notificacao` recebe o aviso de **pedido novo** e de **cadastro novo
   para aprovar**.
+- **O e-mail do login é separado do e-mail da ficha.** Os logins de 14/11
+  nasceram com o e-mail que a ficha tinha no site antigo, que às vezes é um
+  endereço que o cliente não usa mais. O "Esqueci minha senha" só funciona com
+  o do login, e quando o e-mail não tem login ele não manda nada, de propósito.
+  A ficha mostra o e-mail do login e avisa quando ele é diferente do da ficha.
+  **"Trocar e-mail do login"** (`trocarEmailDoLogin`) troca na hora, põe o
+  endereço novo na ficha e manda o link de senha para ele.
 
 ---
 
