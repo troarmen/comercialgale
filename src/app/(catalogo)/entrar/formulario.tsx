@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { criarClienteNavegador } from "@/lib/supabase/client";
+import { entrarComProvisoria } from "./acoes";
 
 const CLASSE_CAMPO =
   "h-11 w-full rounded-lg border border-borda bg-superficie px-3 text-sm text-texto outline-none transition placeholder:text-tenue focus:border-gale-500";
@@ -21,11 +22,23 @@ export function FormularioEntrar({ destino }: { destino: string }) {
     setErro(null);
     setEnviando(true);
 
+    const email = String(form.get("email") ?? "").trim();
+    const senha = String(form.get("senha") ?? "");
+
     const supabase = criarClienteNavegador();
-    const { error } = await supabase.auth.signInWithPassword({
-      email: String(form.get("email") ?? "").trim(),
-      password: String(form.get("senha") ?? ""),
-    });
+    const { error } = await supabase.auth.signInWithPassword({ email, password: senha });
+
+    // Não é a senha da conta: pode ser a senha provisória do e-mail. Quem
+    // confere é o servidor (formato, validade, tentativas); se for, a sessão
+    // já volta aberta e a pessoa vai criar a senha definitiva.
+    if (error?.message === "Invalid login credentials") {
+      const provisoria = await entrarComProvisoria(email, senha).catch(() => ({ ok: false }));
+      if (provisoria.ok) {
+        router.push("/definir-senha");
+        router.refresh();
+        return;
+      }
+    }
 
     if (error) {
       setEnviando(false);
@@ -71,6 +84,9 @@ export function FormularioEntrar({ destino }: { destino: string }) {
           required
           className={CLASSE_CAMPO}
         />
+        <p className="mt-1.5 text-xs text-suave">
+          Recebeu uma senha provisória por e-mail? Digite-a aqui.
+        </p>
       </div>
 
       {erro && (

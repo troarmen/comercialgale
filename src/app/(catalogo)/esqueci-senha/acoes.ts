@@ -1,7 +1,6 @@
 "use server";
 
-import { enviarLinkSenha } from "@/lib/email";
-import { gerarLinkSenha, linkSenhaLiberado } from "@/lib/links-senha";
+import { enviarAcessoPorEmail, linkSenhaLiberado } from "@/lib/links-senha";
 
 export type EstadoEsqueci = { erro?: string; enviadoPara?: string };
 
@@ -21,10 +20,8 @@ export async function pedirLinkSenha(
   // Honeypot: campo invisível que só robô preenche. Finge que deu certo.
   if (String(form.get("site") ?? "")) return { enviadoPara: email };
 
-  if (await linkSenhaLiberado(email)) {
-    const gerado = await gerarLinkSenha(email);
-    if (gerado) await enviarLinkSenha(email, gerado.nome, gerado.link, "redefinir");
-  }
+  // O e-mail leva o link e, para lojista, uma senha provisória.
+  if (await linkSenhaLiberado(email)) await enviarAcessoPorEmail(email, "redefinir");
 
   return { enviadoPara: email };
 }

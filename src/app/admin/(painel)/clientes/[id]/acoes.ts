@@ -14,6 +14,8 @@ export type Resultado = {
   /** false = o e-mail não saiu; `link` vem junto para o Arthur repassar. */
   emailEnviado?: boolean;
   link?: string;
+  /** Senha provisória que foi no e-mail — para repassar por WhatsApp/telefone. */
+  senhaProvisoria?: string;
   /** Endereço para onde o link foi (o do login, que pode não ser o 1º da ficha). */
   para?: string;
 };

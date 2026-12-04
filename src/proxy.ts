@@ -110,6 +110,20 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
+  // Entrou com a senha provisória (src/lib/senha-provisoria.ts): enquanto
+  // não criar a senha definitiva, toda página leva a /definir-senha. A marca
+  // vem no próprio usuário devolvido pelo getUser() — nenhuma consulta a mais.
+  if (
+    user?.app_metadata?.trocar_senha === true &&
+    caminho !== "/definir-senha" &&
+    request.method === "GET"
+  ) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/definir-senha";
+    url.search = "";
+    return NextResponse.redirect(url);
+  }
+
   if (ehLogin && user) {
     const url = request.nextUrl.clone();
     url.pathname = "/admin";

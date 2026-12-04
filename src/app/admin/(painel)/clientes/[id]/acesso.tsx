@@ -36,6 +36,7 @@ export function GerenciarAcesso({
     titulo: string;
     emailEnviado: boolean;
     link?: string;
+    senha?: string;
   } | null>(null);
   const [emailNovo, setEmailNovo] = useState(email ?? "");
   // Com login, o endereço para onde o link foi volta da action (é o do
@@ -52,6 +53,7 @@ export function GerenciarAcesso({
         email={(temLogin ? enviadoPara : emailNovo) ?? ""}
         emailEnviado={convite.emailEnviado}
         link={convite.link}
+        senhaProvisoria={convite.senha}
         aoFechar={() => setConvite(null)}
       />
     );
@@ -102,6 +104,7 @@ export function GerenciarAcesso({
                   titulo: "Login criado",
                   emailEnviado: r.emailEnviado ?? false,
                   link: r.link,
+                  senha: r.senhaProvisoria,
                 });
               }
             })
@@ -182,6 +185,7 @@ export function GerenciarAcesso({
                         titulo: "E-mail do login trocado",
                         emailEnviado: r.emailEnviado ?? false,
                         link: r.link,
+                  senha: r.senhaProvisoria,
                       });
                     }
                   })
@@ -229,6 +233,7 @@ export function GerenciarAcesso({
                   titulo: "Link enviado",
                   emailEnviado: r.emailEnviado ?? false,
                   link: r.link,
+                  senha: r.senhaProvisoria,
                 });
               }
             })

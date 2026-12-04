@@ -1,4 +1,5 @@
 import { enviarLinkSenha, urlDosLinks, type MotivoLinkSenha } from "@/lib/email";
+import { criarSenhaProvisoria, DIAS_PROVISORIA } from "@/lib/senha-provisoria";
 import { criarClienteAdmin } from "@/lib/supabase/server";
 
 /**
@@ -31,7 +32,11 @@ export async function gerarLinkSenha(email: string) {
   const url = new URL("/definir-senha", urlDosLinks());
   url.searchParams.set("token_hash", data.properties.hashed_token);
   url.searchParams.set("type", "recovery");
-  return { link: url.toString(), nome: (data.user.user_metadata?.nome as string | undefined) ?? null };
+  return {
+    link: url.toString(),
+    nome: (data.user.user_metadata?.nome as string | undefined) ?? null,
+    userId: data.user.id,
+  };
 }
 
 /**
@@ -50,10 +55,33 @@ export async function linkSenhaLiberado(email: string) {
   return data !== false;
 }
 
+/**
+ * `senhaProvisoria` vem sempre que existir (só lojista): o painel a mostra
+ * para o Arthur poder passar por WhatsApp ou telefone a quem não se entende
+ * com o e-mail.
+ */
 export type ResultadoConvite =
-  | { emailEnviado: true }
-  | { emailEnviado: false; link: string }
+  | { emailEnviado: true; senhaProvisoria?: string }
+  | { emailEnviado: false; link: string; senhaProvisoria?: string }
   | { erro: string };
+
+/**
+ * Link + senha provisória + e-mail, num passo só. É o que o "Esqueci minha
+ * senha" e os convites usam. Devolve null se o e-mail não tiver conta.
+ */
+export async function enviarAcessoPorEmail(email: string, motivo: MotivoLinkSenha) {
+  const gerado = await gerarLinkSenha(email);
+  if (!gerado) return null;
+  const senha = await criarSenhaProvisoria(gerado.userId);
+  const enviado = await enviarLinkSenha(
+    email,
+    gerado.nome,
+    gerado.link,
+    motivo,
+    senha ? { senha, dias: DIAS_PROVISORIA } : null,
+  );
+  return { enviado, link: gerado.link, senha };
+}
 
 /**
  * Gera o link e manda por e-mail. Se o e-mail não sair (SMTP fora, caixa
@@ -64,8 +92,10 @@ export async function convidarComLink(
   email: string,
   motivo: MotivoLinkSenha,
 ): Promise<ResultadoConvite> {
-  const gerado = await gerarLinkSenha(email);
-  if (!gerado) return { erro: "Não foi possível gerar o link de acesso." };
-  const enviado = await enviarLinkSenha(email, gerado.nome, gerado.link, motivo);
-  return enviado ? { emailEnviado: true } : { emailEnviado: false, link: gerado.link };
+  const r = await enviarAcessoPorEmail(email, motivo);
+  if (!r) return { erro: "Não foi possível gerar o link de acesso." };
+  const senhaProvisoria = r.senha ?? undefined;
+  return r.enviado
+    ? { emailEnviado: true, senhaProvisoria }
+    : { emailEnviado: false, link: r.link, senhaProvisoria };
 }

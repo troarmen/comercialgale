@@ -675,6 +675,8 @@ export async function enviarLinkSenha(
   nome: string | null,
   link: string,
   motivo: MotivoLinkSenha,
+  /** Senha provisória do lojista (src/lib/senha-provisoria.ts), se houver. */
+  provisoria?: { senha: string; dias: number } | null,
 ) {
   const t = transporte();
   if (!t) {
@@ -690,7 +692,19 @@ ${abertura}
 ${link}
 
 O link vale por 24 horas e funciona uma vez só. Se expirar, peça outro em ${urlDosLinks()}/esqueci-senha.
-${motivo === "redefinir" ? "\nNão pediu? Pode ignorar este e-mail — a sua senha continua a mesma.\n" : ""}
+${
+  provisoria
+    ? `
+SE PREFERIR, ENTRE COM A SENHA PROVISÓRIA
+
+  1. Abra ${urlDosLinks()}/entrar
+  2. E-mail: ${para}
+  3. Senha provisória: ${provisoria.senha}
+
+Ao entrar, o site pede para você criar a sua senha. A senha provisória vale por ${provisoria.dias} dias e funciona uma vez só.
+`
+    : ""
+}${motivo === "redefinir" ? "\nNão pediu? Pode ignorar este e-mail — a sua senha continua a mesma.\n" : ""}
 —
 ${CONTATO.nome} · WhatsApp ${CONTATO.whatsapp} · ${CONTATO.email}`;
 

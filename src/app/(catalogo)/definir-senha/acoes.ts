@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { concluirTrocaDeSenha } from "@/lib/senha-provisoria";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
 export type EstadoSenha = { erro?: string; linkInvalido?: boolean };
@@ -48,6 +49,11 @@ export async function definirSenha(
     console.error("[senha] falha ao trocar:", error.message);
     return { erro: "Não foi possível salvar a senha agora. Tente de novo." };
   }
+
+  // Senha definitiva criada: a provisória (usada ou não) deixa de valer e a
+  // troca obrigatória acaba. A sessão é renovada para o token perder a marca.
+  await concluirTrocaDeSenha(user.id);
+  await supabase.auth.refreshSession();
 
   // Equipe volta para o painel (o colaborador cai em Pedidos); lojista, para
   // a conta — já logado, com os preços liberados.

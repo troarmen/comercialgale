@@ -207,9 +207,18 @@ Para quem mexe no painel, o que importa:
   (`src/lib/links-senha.ts`). Não use `resetPasswordForEmail`: com o
   `@supabase/ssr` ele usa PKCE, e o link só funciona no navegador de quem
   pediu — o do Arthur.
-- **Ninguém recebe senha provisória.** O login nasce sem senha; a pessoa cria
-  a dela pelo link (vale 24 h — Email OTP Expiration = 86400 no Supabase desde 27/11 —, uso único). Se o e-mail falhar, o painel mostra
-  o link para o Arthur copiar e mandar por WhatsApp.
+- **Lojista recebe link E senha provisória** (dez/2026; antes era só o
+  link). Muita gente não se entendia com o link (expirava, abria em outro
+  aparelho). Todo e-mail de senha de LOJISTA leva também uma senha provisória
+  de 8 caracteres (`src/lib/senha-provisoria.ts`): entra com ela no login
+  normal e o proxy manda toda página para `/definir-senha` até a senha
+  definitiva ser criada. Regras: NÃO substitui a senha de verdade (só o hash,
+  no `app_metadata` do Auth — pedir "Esqueci minha senha" com o e-mail de
+  outra pessoa não derruba a senha dela); vale 7 dias, uma vez, 5 tentativas;
+  pedir outra invalida a anterior; **equipe (admin/colaborador) continua só
+  com o link**. Sem migração. O painel mostra a provisória ao criar login ou
+  reenviar, para o Arthur passar por WhatsApp/telefone; se o e-mail falhar,
+  mostra também o link.
 - `emails_notificacao` recebe o aviso de **pedido novo** e de **cadastro novo
   para aprovar**.
 - **O e-mail do login é separado do e-mail da ficha.** Os logins de 14/11
