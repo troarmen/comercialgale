@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { temCookieDeSessao } from "@/lib/supabase/cookie-sessao";
 
 /**
 * Renova o cookie de sessão a cada requisição e barra o acesso ao painel.
@@ -95,9 +96,12 @@ export async function proxy(request: NextRequest) {
 
   // getUser() valida o token no servidor do Supabase. Não trocar por
   // getSession(), que apenas lê o cookie e pode ser forjado.
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Sem cookie de login não há o que validar nem renovar: a pessoa é
+  // visitante, e a ida ao Supabase Auth em cada página vista por visitante
+  // ou robô de busca fica de fora (dez/2026, cota de CPU da Vercel).
+  const user = temCookieDeSessao(request.cookies.getAll())
+    ? (await supabase.auth.getUser()).data.user
+    : null;
 
   const caminho = request.nextUrl.pathname;
   const ehLogin = caminho.startsWith("/admin/login");

@@ -1,13 +1,18 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { renovarCatalogo } from "@/lib/cache-catalogo";
 import { exigirAdmin, SEM_PERMISSAO } from "@/lib/sessao";
 import { TIPOS } from "@/lib/tamanhos";
 
 export type EstadoTamanho = { ok?: boolean; erro?: string };
 
 const CAMINHOS = ["/admin/cadastros", "/admin/cadastros/tamanhos", "/admin/produtos"];
-const revalidar = () => CAMINHOS.forEach((c) => revalidatePath(c));
+const revalidar = () => {
+  CAMINHOS.forEach((c) => revalidatePath(c));
+  // nome, slug e ativo aparecem na loja (menu, filtros, ficha do produto)
+  renovarCatalogo();
+};
 
 export async function salvarTamanho(
   _anterior: EstadoTamanho,

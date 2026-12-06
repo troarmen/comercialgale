@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { renovarCatalogo } from "@/lib/cache-catalogo";
 import { exigirAdmin, SEM_PERMISSAO } from "@/lib/sessao";
 import { paraSlug, slugLivre } from "@/lib/texto";
 
@@ -45,6 +46,7 @@ export async function salvarFabricante(
   if (error) return { erro: error.message };
 
   revalidatePath(CAMINHO);
+  renovarCatalogo();
   revalidatePath("/admin/cadastros");
   return { ok: true };
 }
@@ -54,6 +56,7 @@ export async function alternarAtivo(id: number, ativo: boolean) {
   if (!sessao) return;
   await sessao.supabase.from("fabricantes").update({ ativo }).eq("id", id);
   revalidatePath(CAMINHO);
+  renovarCatalogo();
 }
 
 /**
@@ -83,6 +86,7 @@ export async function excluirFabricante(
   if (error) return { erro: error.message };
 
   revalidatePath(CAMINHO);
+  renovarCatalogo();
   revalidatePath("/admin/cadastros");
   return { ok: true };
 }

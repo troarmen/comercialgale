@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { renovarCatalogo } from "@/lib/cache-catalogo";
 import { exigirAdmin, SEM_PERMISSAO } from "@/lib/sessao";
 
 export type ResultadoLote = { ok?: boolean; erro?: string; alterados?: number };
@@ -67,6 +68,7 @@ export async function definirLancamento(
   // página /lancamentos, a prateleira da inicial, o selo nos cartões das
   // vitrines (catálogo, categorias, marcas) e o selo na ficha do produto.
   revalidatePath("/admin/produtos", "layout");
+  renovarCatalogo();
   revalidatePath("/");
   revalidatePath("/lancamentos");
   revalidatePath("/produtos", "layout");

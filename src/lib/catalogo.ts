@@ -1,17 +1,33 @@
+import { cookies } from "next/headers";
 import { cache } from "react";
 import { gruposDaBusca } from "@/lib/busca";
+import { emCache, semErro } from "@/lib/cache-catalogo";
+import { criarClientePublico, temCookieDeSessao } from "@/lib/supabase/publico";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
 /**
  * Camada de dados do catálogo público.
  *
- * Tudo aqui roda no servidor com o cliente anon + cookies: o RLS decide o que
- * cada visitante enxerga. Preço NUNCA sai das tabelas — só da view
- * `precos_visiveis`, que devolve zero linhas para quem não pode ver.
+ * Dois tipos de leitura, separados de propósito (dez/2026):
+ *
+ *   • O QUE É IGUAL PARA TODOS — menu, marcas, listagens, ficha do produto,
+ *     configurações públicas. Lido com o cliente anônimo e guardado em cache
+ *     (src/lib/cache-catalogo.ts). O catálogo público é `ativo = true` para
+ *     visitante e lojista igualmente (políticas "catalogo publico"), então
+ *     a mesma resposta serve a qualquer um.
+ *   • O QUE DEPENDE DE QUEM NAVEGA — sessão, cadastro e PREÇO. Lido a cada
+ *     requisição com o cliente de cookies; o RLS decide. Preço NUNCA sai das
+ *     tabelas — só da view `precos_visiveis`, que devolve zero linhas para
+ *     quem não pode ver — e NUNCA entra no cache.
  *
  * As funções usam `cache()` do React: o layout e a página pedem o mesmo menu
- * na mesma requisição e o banco é consultado uma vez só.
+ * na mesma requisição e a leitura acontece uma vez só.
  */
+
+/** Visitante sem cookie de login: não há sessão nem preço a consultar. */
+async function visitanteSemLogin() {
+  return !temCookieDeSessao((await cookies()).getAll());
+}
 
 export const POR_PAGINA = 24;
 
@@ -32,16 +48,21 @@ export type CategoriaMenu = {
 };
 
 /** Categorias ativas com as subcategorias, na ordem definida no painel. */
-export const arvoreCategorias = cache(async (): Promise<CategoriaMenu[]> => {
-  const supabase = await criarClienteServidor();
-  const { data } = await supabase
-    .from("categorias")
-    .select(
-      "id, nome, slug, descricao, imagem_path, subcategorias(id, nome, slug, descricao, ativo, ordem)",
-    )
-    .eq("ativo", true)
-    .order("ordem")
-    .order("nome");
+export const arvoreCategorias = cache(
+  emCache("arvoreCategorias", lerArvoreCategorias, [] as CategoriaMenu[]),
+);
+
+async function lerArvoreCategorias(): Promise<CategoriaMenu[]> {
+  const data = semErro(
+    await criarClientePublico()
+      .from("categorias")
+      .select(
+        "id, nome, slug, descricao, imagem_path, subcategorias(id, nome, slug, descricao, ativo, ordem)",
+      )
+      .eq("ativo", true)
+      .order("ordem")
+      .order("nome"),
+  );
 
   return (data ?? []).map((c) => ({
     id: c.id,
@@ -54,13 +75,26 @@ export const arvoreCategorias = cache(async (): Promise<CategoriaMenu[]> => {
       .sort((a, b) => a.ordem - b.ordem || a.nome.localeCompare(b.nome, "pt"))
       .map(({ id, nome, slug, descricao }) => ({ id, nome, slug, descricao })),
   }));
-});
+}
+
+export type MarcaComContagem = {
+  id: number;
+  nome: string;
+  slug: string;
+  descricao: string | null;
+  produtos: number;
+};
 
 /** Marcas ativas com a contagem de produtos ativos (a partir de uma coluna
- *  concedida — agregado direto em `produtos` é barrado pela trava de preço). */
-export const marcasComContagem = cache(async () => {
-  const supabase = await criarClienteServidor();
-  const [{ data: fabricantes }, { data: usos }] = await Promise.all([
+ *  concedida — agregado direto em `produtos` é barrado pela trava de preço).
+ *  Era a consulta mais cara por página: traz um id por produto do catálogo. */
+export const marcasComContagem = cache(
+  emCache("marcasComContagem", lerMarcasComContagem, [] as MarcaComContagem[]),
+);
+
+async function lerMarcasComContagem(): Promise<MarcaComContagem[]> {
+  const supabase = criarClientePublico();
+  const [respFabricantes, respUsos] = await Promise.all([
     supabase
       .from("fabricantes")
       .select("id, nome, slug, descricao")
@@ -68,6 +102,8 @@ export const marcasComContagem = cache(async () => {
       .order("nome"),
     supabase.from("produtos").select("fabricante_id").eq("ativo", true),
   ]);
+  const fabricantes = semErro(respFabricantes);
+  const usos = semErro(respUsos);
 
   const contagem = new Map<number, number>();
   for (const u of usos ?? []) {
@@ -79,33 +115,60 @@ export const marcasComContagem = cache(async () => {
     .map((f) => ({ ...f, produtos: contagem.get(f.id) ?? 0 }))
     .filter((f) => f.produtos > 0)
     .sort((a, b) => b.produtos - a.produtos || a.nome.localeCompare(b.nome, "pt"));
-});
+}
 
 /** Total de produtos ativos — número real exibido no hero.
  *  Contagem por coluna concedida (agregado direto é barrado pela trava). */
-export const contarProdutosAtivos = cache(async () => {
-  const supabase = await criarClienteServidor();
-  const { count } = await supabase
-    .from("produtos")
-    .select("id", { count: "exact", head: true })
-    .eq("ativo", true);
-  return count ?? 0;
-});
+export const contarProdutosAtivos = cache(
+  emCache(
+    "contarProdutosAtivos",
+    async () => {
+      const resp = await criarClientePublico()
+        .from("produtos")
+        .select("id", { count: "exact", head: true })
+        .eq("ativo", true);
+      semErro(resp);
+      return resp.count ?? 0;
+    },
+    0,
+  ),
+);
 
 // ------------------------------------------------------------- configurações
 
-/** As três chaves públicas de `configuracoes`, com valores padrão seguros. */
-export const configPublica = cache(async () => {
-  const supabase = await criarClienteServidor();
-  const { data } = await supabase.from("configuracoes").select("chave, valor");
+export type ConfigPublica = {
+  pedidoMinimo: number;
+  aviso: string;
+  exibirVarejo: boolean;
+};
 
-  const mapa = new Map((data ?? []).map((c) => [c.chave, c.valor]));
-  return {
-    pedidoMinimo: Number(mapa.get("pedido_minimo_valor") ?? 0) || 0,
-    aviso: String(mapa.get("catalogo_aviso") ?? "").trim(),
-    exibirVarejo: mapa.get("exibir_preco_varejo") !== false,
-  };
-});
+/**
+ * As três chaves públicas de `configuracoes`, com valores padrão seguros.
+ * O visitante anônimo enxerga exatamente essas três (política "config
+ * publica") — as mesmas que o lojista. Também é lida no fechamento do pedido
+ * e no cadastro; o painel apaga o cache ao salvar Configurações, então o
+ * pedido mínimo novo vale na hora.
+ */
+export const configPublica = cache(
+  emCache(
+    "configPublica",
+    async (): Promise<ConfigPublica> => {
+      const data = semErro(
+        await criarClientePublico()
+          .from("configuracoes")
+          .select("chave, valor")
+          .in("chave", ["pedido_minimo_valor", "catalogo_aviso", "exibir_preco_varejo"]),
+      );
+      const mapa = new Map((data ?? []).map((c) => [c.chave, c.valor]));
+      return {
+        pedidoMinimo: Number(mapa.get("pedido_minimo_valor") ?? 0) || 0,
+        aviso: String(mapa.get("catalogo_aviso") ?? "").trim(),
+        exibirVarejo: mapa.get("exibir_preco_varejo") !== false,
+      };
+    },
+    { pedidoMinimo: 0, aviso: "", exibirVarejo: true },
+  ),
+);
 
 // -------------------------------------------------------------------- sessão
 
@@ -114,6 +177,7 @@ export const configPublica = cache(async () => {
  * ativo. O RLS só devolve o próprio cadastro, então a consulta é barata.
  */
 export const sessaoCatalogo = cache(async () => {
+  if (await visitanteSemLogin()) return { user: null, cliente: null };
   const supabase = await criarClienteServidor();
   const {
     data: { user },
@@ -155,9 +219,41 @@ export type ProdutoResumo = {
   produto_imagens: { storage_path: string; alt: string | null; principal: boolean }[];
 };
 
-/** Listagem pública com filtros. Nunca toca em coluna de preço. */
-export async function listarProdutos(filtros: FiltrosListagem) {
-  const supabase = await criarClienteServidor();
+export type ListagemProdutos = {
+  produtos: ProdutoResumo[];
+  total: number;
+  pagina: number;
+  paginas: number;
+};
+
+/**
+ * Listagem pública com filtros. Nunca toca em coluna de preço. Em cache por
+ * combinação de filtros (a chave é o próprio objeto `filtros`, serializado) —
+ * a mesma página de categoria, ordem e número serve a todos os visitantes.
+ */
+export function listarProdutos(filtros: FiltrosListagem): Promise<ListagemProdutos> {
+  // Normaliza para que `{pagina: 1}` e `{}` caiam na mesma entrada do cache.
+  const chave: FiltrosListagem = {
+    busca: filtros.busca?.trim() || undefined,
+    categoriaId: filtros.categoriaId || undefined,
+    subcategoriaId: filtros.subcategoriaId || undefined,
+    fabricanteId: filtros.fabricanteId || undefined,
+    lancamentos: filtros.lancamentos || undefined,
+    ordem: filtros.ordem ?? "destaques",
+    pagina: Math.max(1, filtros.pagina ?? 1),
+    porPagina: filtros.porPagina ?? POR_PAGINA,
+  };
+  return listarProdutosEmCache(JSON.parse(JSON.stringify(chave)));
+}
+
+const listarProdutosEmCache = emCache(
+  "listarProdutos",
+  lerProdutos,
+  { produtos: [], total: 0, pagina: 1, paginas: 1 } as ListagemProdutos,
+);
+
+async function lerProdutos(filtros: FiltrosListagem): Promise<ListagemProdutos> {
+  const supabase = criarClientePublico();
   const porPagina = filtros.porPagina ?? POR_PAGINA;
   const pagina = Math.max(1, filtros.pagina ?? 1);
   const de = (pagina - 1) * porPagina;
@@ -210,7 +306,9 @@ export async function listarProdutos(filtros: FiltrosListagem) {
 
   // Desempate final em todas as ordens: sem ele, produtos empatados podem
   // trocar de lugar entre uma página e outra (aparecer duas vezes ou sumir).
-  const { data, count } = await consulta.order("id").range(de, de + porPagina - 1);
+  const resp = await consulta.order("id").range(de, de + porPagina - 1);
+  const data = semErro(resp);
+  const count = resp.count;
   const produtos = (data ?? []) as ProdutoResumo[];
 
   return {
@@ -239,6 +337,8 @@ export type FaixaPreco = {
 export async function precosPorProduto(ids: number[]) {
   const faixas = new Map<number, FaixaPreco>();
   if (!ids.length) return faixas;
+  // Sem login a view devolveria zero linhas de qualquer jeito.
+  if (await visitanteSemLogin()) return faixas;
 
   const supabase = await criarClienteServidor();
   const { data } = await supabase
@@ -277,22 +377,28 @@ export async function precosPorProduto(ids: number[]) {
 
 // ------------------------------------------------------------------- produto
 
-/** Ficha completa de um produto ativo, pelo slug. */
-export const produtoPorSlug = cache(async (slug: string) => {
-  const supabase = await criarClienteServidor();
-  const { data } = await supabase
-    .from("produtos")
-    .select(
-      `id, titulo, modelo, slug, descricao, tags, lancamento, updated_at,
-       categoria_id, subcategoria_id, fabricante_id,
-       categorias(id, nome, slug), subcategorias(id, nome, slug),
-       fabricantes(id, nome, slug), kits(pecas, descricao),
-       produto_imagens(id, storage_path, alt, ordem, principal),
-       produto_tamanhos(id, ativo, ordem, tamanhos(id, valor, tipo, ordem))`,
-    )
-    .eq("slug", slug)
-    .eq("ativo", true)
-    .maybeSingle();
+/** Ficha completa de um produto ativo, pelo slug. Slug inexistente também
+ *  fica em cache (como null) — produto novo apaga o cache ao ser salvo. */
+export const produtoPorSlug = cache((slug: string) => produtoPorSlugEmCache(slug));
+
+const produtoPorSlugEmCache = emCache("produtoPorSlug", lerProdutoPorSlug, null);
+
+async function lerProdutoPorSlug(slug: string) {
+  const data = semErro(
+    await criarClientePublico()
+      .from("produtos")
+      .select(
+        `id, titulo, modelo, slug, descricao, tags, lancamento, updated_at,
+         categoria_id, subcategoria_id, fabricante_id,
+         categorias(id, nome, slug), subcategorias(id, nome, slug),
+         fabricantes(id, nome, slug), kits(pecas, descricao),
+         produto_imagens(id, storage_path, alt, ordem, principal),
+         produto_tamanhos(id, ativo, ordem, tamanhos(id, valor, tipo, ordem))`,
+      )
+      .eq("slug", slug)
+      .eq("ativo", true)
+      .maybeSingle(),
+  );
 
   if (!data) return null;
 
@@ -308,10 +414,11 @@ export const produtoPorSlug = cache(async (slug: string) => {
           a.ordem - b.ordem || (a.tamanhos?.ordem ?? 0) - (b.tamanhos?.ordem ?? 0),
       ),
   };
-});
+}
 
 /** Preços de um produto por tamanho (vazio para quem não pode ver). */
 export async function precosDoProduto(produtoId: number) {
+  if (await visitanteSemLogin()) return [];
   const supabase = await criarClienteServidor();
   const { data } = await supabase
     .from("precos_visiveis")
@@ -389,15 +496,24 @@ export async function slugsPorLegado(tipo: "categoria" | "subcategoria" | "produ
 }
 
 /** Uma foto de vitrine por categoria, para os cartões da home. */
-export const fotoDaCategoria = cache(async (categoriaId: number) => {
-  const supabase = await criarClienteServidor();
-  const { data } = await supabase
-    .from("produtos")
-    .select("produto_imagens!inner(storage_path)")
-    .eq("categoria_id", categoriaId)
-    .eq("ativo", true)
-    .order("lancamento", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  return data?.produto_imagens?.[0]?.storage_path ?? null;
-});
+export const fotoDaCategoria = cache((categoriaId: number) =>
+  fotoDaCategoriaEmCache(categoriaId),
+);
+
+const fotoDaCategoriaEmCache = emCache(
+  "fotoDaCategoria",
+  async (categoriaId: number): Promise<string | null> => {
+    const data = semErro(
+      await criarClientePublico()
+        .from("produtos")
+        .select("produto_imagens!inner(storage_path)")
+        .eq("categoria_id", categoriaId)
+        .eq("ativo", true)
+        .order("lancamento", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+    );
+    return data?.produto_imagens?.[0]?.storage_path ?? null;
+  },
+  null,
+);

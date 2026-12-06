@@ -1,7 +1,9 @@
 import "server-only";
 import { cache } from "react";
 import { urlFoto } from "@/lib/formato";
-import { criarClienteAdmin, criarClienteServidor } from "@/lib/supabase/server";
+import { emCache } from "@/lib/cache-catalogo";
+import { criarClientePublico } from "@/lib/supabase/publico";
+import { criarClienteAdmin } from "@/lib/supabase/server";
 
 /**
  * Vitrine da loja: os banners do topo da home e o logo, que a equipe troca
@@ -251,20 +253,28 @@ export function interpretarVitrine(linhas: { chave: string; valor: unknown }[] |
 
 // ------------------------------------------------------------- leitura loja
 
-/** Uma ida ao banco por requisição, dividida entre cabeçalho, home e rodapé. */
-const vitrineGuardada = cache(async () => {
-  try {
-    const { data, error } = await criarClienteAdmin()
-      .from("configuracoes")
-      .select("chave, valor")
-      .in("chave", [...CHAVES_VITRINE]);
-    if (error) throw error;
-    return interpretarVitrine(data);
-  } catch (erro) {
-    console.error("[vitrine] leitura falhou; a loja usa o padrão:", erro);
-    return { banners: [] as BannerGuardado[], logo: null };
-  }
-});
+/**
+ * Uma ida ao banco a cada cinco minutos (cache do catálogo, apagado quando o
+ * painel salva a Vitrine), dividida entre cabeçalho, home e rodapé. O que vai
+ * para o cache é a saída de `interpretarVitrine` — já filtrada e validada,
+ * nunca a linha crua da tabela.
+ */
+const vitrineGuardada = cache(
+  emCache("vitrineGuardada", lerVitrine, {
+    banners: [] as BannerGuardado[],
+    logo: null as LogoGuardado | null,
+  }),
+);
+
+/** Leitura crua (lança no erro, para a falha não ir ao cache). */
+async function lerVitrine() {
+  const { data, error } = await criarClienteAdmin()
+    .from("configuracoes")
+    .select("chave, valor")
+    .in("chave", [...CHAVES_VITRINE]);
+  if (error) throw error;
+  return interpretarVitrine(data);
+}
 
 function imagemLoja(i: ImagemVitrine): ImagemLoja {
   return { src: urlFoto(i.caminho)!, largura: i.largura, altura: i.altura };
@@ -277,8 +287,14 @@ function imagemLoja(i: ImagemVitrine): ImagemLoja {
  * renomeado leva ao slug novo; produto desativado deixa o banner sem link
  * em vez de mandar o lojista para um 404.
  */
-export const bannersDaLoja = cache(async (): Promise<BannerLoja[]> => {
-  const { banners } = await vitrineGuardada();
+export const bannersDaLoja = cache(
+  emCache("bannersDaLoja", lerBannersDaLoja, BANNERS_PADRAO),
+);
+
+async function lerBannersDaLoja(): Promise<BannerLoja[]> {
+  // Direto do banco, não do `vitrineGuardada`: aquele devolve "sem banners"
+  // quando a leitura falha, e isso seria guardado aqui por cinco minutos.
+  const { banners } = await lerVitrine();
   const ativos = banners.filter((b) => b.ativo);
   if (!ativos.length) return BANNERS_PADRAO;
 
@@ -288,8 +304,9 @@ export const bannersDaLoja = cache(async (): Promise<BannerLoja[]> => {
   let slugs: Map<number, string> | null = null;
   if (idsProduto.length) {
     try {
-      const supabase = await criarClienteServidor();
-      const { data, error } = await supabase
+      // Cliente anônimo: produto ativo é igual para todos, e o resultado
+      // vai para o cache junto com o resto da vitrine.
+      const { data, error } = await criarClientePublico()
         .from("produtos")
         .select("id, slug")
         .in("id", idsProduto)
@@ -320,7 +337,7 @@ export const bannersDaLoja = cache(async (): Promise<BannerLoja[]> => {
       link,
     };
   });
-});
+}
 
 /** Logo do cabeçalho, do menu do celular e do rodapé. */
 export const logoDaLoja = cache(async (): Promise<LogoLoja> => {

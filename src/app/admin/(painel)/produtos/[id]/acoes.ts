@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { renovarCatalogo } from "@/lib/cache-catalogo";
 import { redirect } from "next/navigation";
 import { exigirAdmin, SEM_PERMISSAO } from "@/lib/sessao";
 import { criarClienteAdmin } from "@/lib/supabase/server";
@@ -10,6 +11,8 @@ export type EstadoProduto = { ok?: boolean; erro?: string };
 
 function revalidar(id?: number) {
   revalidatePath("/admin/produtos");
+  // a loja (listagens, ficha, marcas, sitemap) lê do cache do catálogo
+  renovarCatalogo();
   if (id) revalidatePath(`/admin/produtos/${id}`);
 }
 

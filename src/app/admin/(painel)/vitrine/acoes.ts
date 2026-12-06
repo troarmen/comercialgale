@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { renovarCatalogo } from "@/lib/cache-catalogo";
 import { gruposDaBusca } from "@/lib/busca";
 import { urlFoto } from "@/lib/formato";
 import { URL_SITE } from "@/lib/seo";
@@ -43,6 +44,7 @@ function revalidar() {
   revalidatePath("/admin/vitrine");
   // Cabeçalho e rodapé (logo) estão no layout da loja: invalida tudo abaixo.
   revalidatePath("/", "layout");
+  renovarCatalogo();
 }
 
 async function lerAtual(supabase: Supabase) {

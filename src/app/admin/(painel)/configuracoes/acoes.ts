@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { renovarCatalogo } from "@/lib/cache-catalogo";
 import { enviarEmailDeTeste } from "@/lib/email";
 import { exigirAdmin, SEM_PERMISSAO } from "@/lib/sessao";
 
@@ -93,6 +94,8 @@ export async function salvarConfiguracoes(
   }
 
   revalidatePath("/admin/configuracoes");
+  // pedido mínimo, aviso do topo e preço de varejo valem na loja já
+  renovarCatalogo();
   return { ok: true };
 }
 

@@ -389,3 +389,21 @@ Relatório "Alterações 24.11" (Arthur). O que ficou em cada item:
 | 5.3 | Convite para quem não criou senha | Clientes → **Ainda sem senha** (`/admin/clientes/senhas`): ativos com login que nunca entraram; convite "crie a sua senha no site novo" em lotes de 25 (cota diária do Brevo), sem repetir em 7 dias. |
 | 5.4 | E-mail de pedido que não chegou | Dois defeitos: ia para o e-mail da FICHA (em ficha migrada, velho ou com dois endereços) e a tela dizia "enviamos" mesmo sem enviar. Agora vai para o e-mail do login (+ os da ficha), a tela só promete quando saiu, cada envio fica registrado na ficha do pedido e Configurações tem "Enviar e-mail de teste". |
 
+
+## 16. Cache do catálogo (06/12/2026)
+
+**Por quê:** em 05/12 a conta gratuita da Vercel estourou a cota de CPU (4h09 de 4h) e o site saiu do ar até o upgrade para o Pro. Cada visita (de gente ou de robô) refazia as mesmas consultas de menu, marcas, vitrine, listagem e ficha.
+
+**Regra:** o que é igual para todo visitante fica em cache; o que depende de quem navega, não.
+
+| Em cache (5 min, `src/lib/cache-catalogo.ts`) | Sempre por requisição |
+|---|---|
+| `arvoreCategorias`, `marcasComContagem`, `contarProdutosAtivos`, `configPublica`, `listarProdutos` (por combinação de filtros), `produtoPorSlug`, `fotoDaCategoria`, vitrine (banners e logo), dados do sitemap | `sessaoCatalogo`, `precosPorProduto`, `precosDoProduto`, carrinho, conta, cadastro |
+
+- Dentro do cache só entra leitura feita com `criarClientePublico()` (`src/lib/supabase/publico.ts`): anônimo, sem cookie, não enxerga preço. **Nunca** colocar preço, sessão ou dado de cliente dentro de `emCache`.
+- **Toda Server Action do painel que muda o que a loja mostra chama `renovarCatalogo()`** (`updateTag`): produto, lista de produtos (lançamento), categorias, subcategorias, marcas, kits, tamanhos, configurações e vitrine. Action nova que escreve no catálogo precisa chamar também, senão a loja demora até 5 min para mostrar.
+- Mudança feita direto no banco (migração à mão, SQL no Supabase) aparece na loja em até 5 min.
+- Erro do banco não vai para o cache: a função guardada lança e `emCache` devolve o valor de emergência só naquela requisição.
+- Visitante sem cookie `sb-…-auth-token` não consulta sessão nem preço (proxy, `sessaoCatalogo`, `precos*`) — a view devolveria vazio de qualquer forma.
+- O sitemap virou estático com renovação a cada 5 min.
+- Testado local (06/12): visitante sem preço, lojista com preço, visitante depois do lojista sem preço; mudança direta no banco ficou no cache; salvar o produto no painel atualizou a ficha e a listagem na hora.

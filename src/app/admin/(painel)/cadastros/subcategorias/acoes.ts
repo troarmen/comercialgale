@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { renovarCatalogo } from "@/lib/cache-catalogo";
 import { exigirAdmin, SEM_PERMISSAO } from "@/lib/sessao";
 import { paraSlug, slugLivre } from "@/lib/texto";
 
@@ -14,7 +15,11 @@ const CAMINHOS = [
 ];
 // forEach passa (valor, índice) — o índice cairia no 2º parâmetro de
 // revalidatePath, que espera "layout" ou "page". Por isso a seta explícita.
-const revalidar = () => CAMINHOS.forEach((c) => revalidatePath(c));
+const revalidar = () => {
+  CAMINHOS.forEach((c) => revalidatePath(c));
+  // nome, slug e ativo aparecem na loja (menu, filtros, ficha do produto)
+  renovarCatalogo();
+};
 
 export async function salvarSubcategoria(
   _anterior: EstadoSubcategoria,

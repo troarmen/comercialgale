@@ -1,12 +1,17 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { renovarCatalogo } from "@/lib/cache-catalogo";
 import { exigirAdmin, SEM_PERMISSAO } from "@/lib/sessao";
 
 export type EstadoKit = { ok?: boolean; erro?: string };
 
 const CAMINHOS = ["/admin/cadastros", "/admin/cadastros/kits", "/admin/produtos"];
-const revalidar = () => CAMINHOS.forEach((c) => revalidatePath(c));
+const revalidar = () => {
+  CAMINHOS.forEach((c) => revalidatePath(c));
+  // nome, slug e ativo aparecem na loja (menu, filtros, ficha do produto)
+  renovarCatalogo();
+};
 
 export async function salvarKit(
   _anterior: EstadoKit,
